@@ -1,0 +1,16 @@
+<!-- Relocated from hermes-agent-profile/skills/my-ai-infra/macos-ocr-mps-acceptance on 2026-11-25 -->
+
+# Apple Silicon OCR MPS Acceptance
+
+## When to Use
+
+Use when accepting a candidate Apple Silicon OCR MPS backend on an actual Mac. This is not deployment approval. Also load the owning repository's rules and `acceptance-evidence`.
+
+## Procedure
+
+1. Resolve the target Mac and authorized access path through Resource Manager. Keep shell inspection read-only; use an isolated user-cache scratch directory for candidate execution. Never install packages, switch a production symlink, restart services, or call a production OCR endpoint to claim candidate acceptance unless authorized for those actions.
+2. Compare the historical OCR branch against the current baseline by complete commit/path inventory. Preserve the current API and project lifecycle; selectively rebuild missing capability rather than merging an old service/deployment manifest.
+3. For RapidOCR 3.9.2 / PyTorch MPS, pin the optional runtime separately from the default CPU runtime. `torch.backends.mps.is_available()` and a `use_mps=True` option only prove availability/request. Inspect the *installed* engine implementation and all actual detection/classification/recognition session devices; reject CPU or unknown device. Reject `PYTORCH_ENABLE_MPS_FALLBACK=1` and explicitly run with `=0` to prevent silent CPU kernel fallback; a parameter device check alone cannot prove the kernel path. Serialize inference if the engine mutates request flags on each call. On non-Mac platforms, fail closed *before importing* the optional Torch dependency, so Docker MPS requests return controlled 503 instead of 500.
+4. Transfer the exact candidate revision to scratch (`git archive HEAD` after commit). When fresh-install readiness is requested, create a new arm64 Python venv in that scratch and install the optional requirements there rather than borrowing production's venv; verify `pip check`, installed versions, and the first model download source/location. Launch a loopback-only ephemeral HTTP server. Use a fixed image with a recorded digest. Exercise readiness, full OCR, recognition-only on an actual line crop, malformed-image error, mixed concurrent requests with mode-specific output assertions, and a second clean process launch for restart. Capture machine architecture, runtime versions, model devices, response shapes/text, per-call latencies, HTTP status and error boundary. Distinguish real inference from mock-based tests.
+5. For a requested Docker boundary, build the existing default CPU image and run both real CPU OCR inference and explicit MPS rejection through HTTP; `/ready` alone is not sufficient to certify inference. If Linux PaddleOCR fails with an unsupported oneDNN PIR attribute conversion, test the supported `enable_mkldnn=False` constructor option on Linux while preserving the macOS constructor. Do not pursue Docker MPS.
+6. Stop the ephemeral server and remove only the scratch directory created for the test. Read back scratch absence and production health; remove named test containers/images and verify absence. Run the owning unit/API tests and syntax/build gate. Report production route and per-kernel execution profiling as **unverified** unless separately proved; disabling PyTorch's CPU kernel fallback plus MPS session devices is not per-kernel tracing.
