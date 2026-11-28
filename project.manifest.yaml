@@ -3,9 +3,13 @@ schema_version: "2.0"
 project:
   name: PaddleOCRFastAPI
   app_id: paddleocr-fastapi
-  kind: experiment
-  lifecycle_status: development
-  description: Local Apple Silicon CPU OCR compatibility service based on FastAPI and PP-OCRv6, with an opt-in RapidOCR MPS experiment.
+  kind: ops
+  lifecycle_status: active
+  description: Active production RapidOCR MPS coordinate-box OCR service on Apple Silicon macOS (with PaddleOCR PP-OCRv6 CPU compatibility fallback), managed by infra/oh-my-mac (macos/ocr-services/) and strongly depended on by live stock broker GUI trading automation.
+  notes:
+    - "Active production RapidOCR MPS bounding-box OCR service managed by infra/oh-my-mac (macos/ocr-services/, System LaunchDaemon com.zgqq.rapidocr-mps on Apple Silicon Mac); live stock broker GUI trading depends on it and it must not be retired."
+    - "Uses kind: ops (exempt from Linux deploy/scripts/ conformance) because macOS production deployment, isolated venv, launchd plist, health checks, and rollback are owned by infra/oh-my-mac/macos/ocr-services/."
+    - "Active mainline branch remains macos-ppocr-v6."
 
 operations:
   test: python3 -m pytest tests -q
