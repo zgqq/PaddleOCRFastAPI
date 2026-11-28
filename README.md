@@ -1,6 +1,6 @@
 # PaddleOCRFastAPI
 
-FastAPI OCR service based on PP-OCRv6 small. PaddleOCR on CPU remains the default; `OCR_BACKEND=rapidocr-mps` selects an optional Apple Silicon PyTorch MPS runtime. This repository remains a **non-deployable development experiment**; no production promotion is implied.
+FastAPI coordinate-box OCR service used in active production on Apple Silicon macOS (`OCR_BACKEND=rapidocr-mps`), with PaddleOCR PP-OCRv6 small on CPU preserved as the default compatibility backend. Production deployment, isolated virtualenv, launchd System Daemon (`com.zgqq.rapidocr-mps`), health checks, and rollback are managed by `infra/oh-my-mac` (`macos/ocr-services/`). Live stock broker GUI trading automation strongly depends on this bounding-box OCR service; **do not retire it**. Active branch: `macos-ppocr-v6`.
 
 For the current API contract, installation steps, compatibility limits, and tests, see [README_CN.md](README_CN.md). See [MPS rebuild evidence](docs/mps-rebuild-evidence.md) for the historical-branch disposition and isolated target acceptance.
 
@@ -23,7 +23,7 @@ Swagger UI: <http://localhost:8000/docs>
 - Run `PYTORCH_ENABLE_MPS_FALLBACK=0 OCR_BACKEND=rapidocr-mps python -m scripts.accept_mps` from the repository root for an isolated loopback HTTP smoke on Apple Silicon with the fixed `screenshots/Swagger.png` fixture; it also checks mixed concurrent requests (no production listener).
 - The MPS backend rejects `PYTORCH_ENABLE_MPS_FALLBACK=1` before model loading/inference; default PyTorch kernel fallback remains disabled. `/ready` checks det/cls/rec model parameter devices, not every intermediate operation.
 - PP-OCRv6 uses a unified multilingual model; the legacy `OCR_LANGUAGE` switch is not supported.
-- The local Docker image is Linux PaddleOCR/CPU only. A Docker MPS request returns 503; Docker does not provide Apple Metal/MPS. See [readiness evidence](docs/mps-readiness-evidence.md) for fresh native install and Docker acceptance; this does not change the non-deployable experiment lifecycle.
+- The local Docker image is Linux PaddleOCR/CPU only. A Docker MPS request returns 503; Docker does not provide Apple Metal/MPS. See [readiness evidence](docs/mps-readiness-evidence.md) for fresh native install and Docker acceptance; production RapidOCR MPS deployment is managed natively on macOS via `infra/oh-my-mac` (`macos/ocr-services/`).
 
 ## Tests
 

@@ -1,6 +1,6 @@
 # PaddleOCRFastAPI
 
-基于 FastAPI 的轻量 OCR HTTP 服务。默认仍为 **Apple Silicon macOS / CPU** 的 PaddleOCR PP-OCRv6 small。可显式选择 RapidOCR 3.9.2 + PyTorch 2.8.0 的 MPS 后端；本项目仍是**不可部署的开发实验**，不代表生产发布：
+基于 FastAPI 的轻量坐标框 OCR HTTP 服务，活跃运行分支为 `macos-ppocr-v6`。默认后端保留 **Apple Silicon macOS / CPU** 的 PaddleOCR PP-OCRv6 small 兼容路径；生产环境由 `infra/oh-my-mac`（`macos/ocr-services/`，`com.zgqq.rapidocr-mps` System LaunchDaemon）托管运行 RapidOCR 3.9.2 + PyTorch 2.8.0 MPS 后端。该服务为股票实盘券商 GUI 自动化强依赖的活跃生产 OCR 服务，**绝不可退役**：
 
 - PaddlePaddle 3.3.0
 - PaddleOCR 3.7.0
