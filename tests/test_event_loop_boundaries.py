@@ -33,7 +33,7 @@ def test_blocked_ocr_work_leaves_asgi_health_responsive(monkeypatch, blocked_pha
         evidence["url_timeout"] = timeout
         if blocked_phase == "url_fetch":
             block()
-        return SimpleNamespace(content=image)
+        return SimpleNamespace(status_code=200, content=image)
 
     monkeypatch.setattr("routers.ocr.requests.get", get_image)
 

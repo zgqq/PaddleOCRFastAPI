@@ -83,6 +83,7 @@ def test_path_endpoint_preserves_legacy_response_contract():
 
 def test_url_endpoint_preserves_legacy_response_contract(monkeypatch):
     class ImageResponse:
+        status_code = 200
         content = open("screenshots/Swagger.png", "rb").read()
 
     def get_image(url, *, timeout):

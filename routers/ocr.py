@@ -111,13 +111,29 @@ def predict_by_file(
     return restfulModel
 
 
-@router.get('/predict-by-url', response_model=RestfulModel, summary="识别图片 URL", description="仅接受 JPEG/PNG 内容（以魔数及解码为准），解码失败返回 400。")
+@router.get('/predict-by-url', response_model=RestfulModel, summary="识别图片 URL", description="仅接受 JPEG/PNG 内容（以魔数及解码为准），上游超时返回 504、拉取失败或非 2xx 返回 502、解码失败返回 400。")
 def predict_by_url(
         imageUrl: str,
         ocr_det: bool = True,
         ocr_cls: bool = True,
         ocr_backend=Depends(get_ocr_backend)):
-    response = requests.get(imageUrl, timeout=URL_TIMEOUT_SECONDS)
+    try:
+        response = requests.get(imageUrl, timeout=URL_TIMEOUT_SECONDS)
+    except requests.Timeout:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="获取图片 URL 超时"
+        )
+    except requests.RequestException:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="获取图片 URL 失败"
+        )
+    if not (200 <= response.status_code < 300):
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"获取图片 URL 失败，上游返回 HTTP {response.status_code}"
+        )
     image_bytes = response.content
     # 仅处理 JPEG/PNG：先以魔数快速过滤，最终以解码结果为准
     if not (image_bytes.startswith(b"\xff\xd8\xff") or image_bytes.startswith(b"\x89PNG\r\n\x1a\n")):
