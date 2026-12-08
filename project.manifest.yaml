@@ -21,3 +21,6 @@ verify:
     command: python3 -m pytest tests -q
   - name: compile
     command: python3 -m compileall -q backends models routers utils main.py scripts
+
+observability:
+  tier: tier0
