@@ -15,7 +15,7 @@ python3 -m compileall -q backends models routers utils main.py scripts
 [tasks."test:fast"]
 description = "Offline unit and API contract tests (no live MPS/Paddle model download)"
 run = """
-uv run --python "$(command -v python3)" \
+uv run --no-project --python "$(command -v python3)" \
   --with fastapi==0.128.8 \
   --with httpx \
   --with pytest \
