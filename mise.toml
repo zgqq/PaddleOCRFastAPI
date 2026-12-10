@@ -1,0 +1,31 @@
+[tools]
+python = "3.12.14"
+uv = "0.11.28"
+
+[env]
+MISE_EXEC_AUTO_INSTALL = "false"
+
+[tasks.lint]
+description = "Fast Ruff lint and Python bytecode compile check (<5s)"
+run = """
+ruff check --select E9,F63,F7,F82,E722,BLE001 .
+python3 -m compileall -q backends models routers utils main.py scripts
+"""
+
+[tasks."test:fast"]
+description = "Offline unit and API contract tests (no live MPS/Paddle model download)"
+run = """
+uv run --python "$(command -v python3)" \
+  --with fastapi==0.128.8 \
+  --with httpx \
+  --with pytest \
+  --with opencv-python-headless \
+  --with numpy==2.0.2 \
+  --with requests==2.32.5 \
+  --with python-multipart==0.0.20 \
+  python -m pytest tests -q
+"""
+
+[tasks.test]
+description = "Full offline test suite"
+run = "mise run test:fast"

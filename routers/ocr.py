@@ -1,16 +1,18 @@
-# -*- coding: utf-8 -*-
-
-from functools import lru_cache
+import json
+import logging
 import os
+from functools import lru_cache
 
+import requests
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+
 from models.OCRModel import Base64PostModel
 from models.RestfulModel import RestfulModel
 from utils.ImageHelper import base64_to_ndarray, bytes_to_ndarray
 from utils.OCRResultAdapter import to_legacy_result
-import requests
 
 router = APIRouter(prefix="/ocr", tags=["OCR"])
+logger = logging.getLogger("paddleocr_fastapi")
 
 # 上传校验契约：文件名后缀 allowlist 仅作初步过滤（大小写不敏感，支持 .jpg/.jpeg/.png），
 # 最终以 bytes_to_ndarray 解码结果为准；解码失败返回 400，避免不可信扩展名/MIME 导致 500。
@@ -18,6 +20,25 @@ ALLOWED_FILE_EXTENSIONS = (".jpg", ".jpeg", ".png")
 ALLOWED_FILE_EXTENSIONS_LABEL = ".jpg/.jpeg 或 .png"
 # Requests connect/read-inactivity budgets, not an end-to-end download deadline.
 URL_TIMEOUT_SECONDS = (5, 30)
+DEFAULT_MAX_IMAGE_BYTES = 20 * 1024 * 1024
+HTTP_413_CONTENT_TOO_LARGE = 413
+
+
+def _log_event(level: int, event: str, **fields) -> None:
+    payload = {"service": "paddleocr-fastapi", "event": event, **fields}
+    logger.log(level, json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+
+
+def max_image_bytes() -> int:
+    raw = os.environ.get("OCR_MAX_IMAGE_BYTES")
+    if not raw:
+        return DEFAULT_MAX_IMAGE_BYTES
+    try:
+        value = int(raw)
+    except ValueError:
+        return DEFAULT_MAX_IMAGE_BYTES
+    return value if value > 0 else DEFAULT_MAX_IMAGE_BYTES
+
 
 @lru_cache
 def get_ocr_backend():
@@ -55,14 +76,28 @@ def predict_by_path(
 def predict_by_base64(
         base64model: Base64PostModel,
         ocr_backend=Depends(get_ocr_backend)):
-    try:
-        img = base64_to_ndarray(base64model.base64_str)
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="图片解码失败，请上传有效的 Base64 编码的 .jpg/.jpeg 或 .png 图片"
+    limit = max_image_bytes()
+    max_b64_chars = ((limit + 2) // 3) * 4 + 1024
+    if len(base64model.base64_str) > max_b64_chars:
+        _log_event(
+            logging.WARNING,
+            "ocr_input_rejected",
+            endpoint="predict-by-base64",
+            reason="payload_too_large",
+            limit_bytes=limit,
         )
+        raise HTTPException(
+            status_code=HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"图片大小超过上限（最大 {limit} 字节）",
+        )
+    img = base64_to_ndarray(base64model.base64_str)
     if img is None:
+        _log_event(
+            logging.WARNING,
+            "ocr_input_rejected",
+            endpoint="predict-by-base64",
+            reason="decode_failed",
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="图片解码失败，请上传有效的 Base64 编码的 .jpg/.jpeg 或 .png 图片"
@@ -88,16 +123,41 @@ def predict_by_file(
     filename = file.filename or ""
     # 校验 1：文件名后缀 allowlist（大小写不敏感，含 .jpeg）
     if not filename.lower().endswith(ALLOWED_FILE_EXTENSIONS):
+        _log_event(
+            logging.WARNING,
+            "ocr_input_rejected",
+            endpoint="predict-by-file",
+            reason="invalid_extension",
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"请上传 {ALLOWED_FILE_EXTENSIONS_LABEL} 格式图片"
         )
     # Synchronous path operations run in FastAPI's worker threadpool. Keep
     # decoding/inference there rather than blocking the ASGI event loop.
-    file_bytes = file.file.read()
+    limit = max_image_bytes()
+    file_bytes = file.file.read(limit + 1)
+    if len(file_bytes) > limit:
+        _log_event(
+            logging.WARNING,
+            "ocr_input_rejected",
+            endpoint="predict-by-file",
+            reason="payload_too_large",
+            limit_bytes=limit,
+        )
+        raise HTTPException(
+            status_code=HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"图片大小超过上限（最大 {limit} 字节）",
+        )
     # 校验 2：实际内容解码校验，不信任扩展名/MIME；解码失败返回受控 400 而非 500
     img = bytes_to_ndarray(file_bytes)
     if img is None:
+        _log_event(
+            logging.WARNING,
+            "ocr_input_rejected",
+            endpoint="predict-by-file",
+            reason="decode_failed",
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="图片解码失败，请上传有效的 .jpg/.jpeg 或 .png 图片"
@@ -119,30 +179,98 @@ def predict_by_url(
         ocr_backend=Depends(get_ocr_backend)):
     try:
         response = requests.get(imageUrl, timeout=URL_TIMEOUT_SECONDS)
-    except requests.Timeout:
+    except requests.Timeout as exc:
+        _log_event(
+            logging.WARNING,
+            "ocr_url_fetch_failed",
+            endpoint="predict-by-url",
+            reason="timeout",
+            error_class=type(exc).__name__,
+        )
         raise HTTPException(
             status_code=status.HTTP_504_GATEWAY_TIMEOUT,
             detail="获取图片 URL 超时"
         )
-    except requests.RequestException:
+    except requests.RequestException as exc:
+        _log_event(
+            logging.WARNING,
+            "ocr_url_fetch_failed",
+            endpoint="predict-by-url",
+            reason="request_error",
+            error_class=type(exc).__name__,
+        )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="获取图片 URL 失败"
         )
     if not (200 <= response.status_code < 300):
+        _log_event(
+            logging.WARNING,
+            "ocr_url_fetch_failed",
+            endpoint="predict-by-url",
+            reason="upstream_status",
+            upstream_status=response.status_code,
+        )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"获取图片 URL 失败，上游返回 HTTP {response.status_code}"
         )
+    limit = max_image_bytes()
+    headers = getattr(response, "headers", None)
+    if headers and hasattr(headers, "get"):
+        raw_len = headers.get("content-length") or headers.get("Content-Length")
+        if raw_len is not None:
+            try:
+                declared_len = int(raw_len)
+            except (TypeError, ValueError):
+                declared_len = None
+            if declared_len is not None and declared_len > limit:
+                _log_event(
+                    logging.WARNING,
+                    "ocr_input_rejected",
+                    endpoint="predict-by-url",
+                    reason="payload_too_large",
+                    limit_bytes=limit,
+                    declared_bytes=declared_len,
+                )
+                raise HTTPException(
+                    status_code=HTTP_413_CONTENT_TOO_LARGE,
+                    detail=f"图片大小超过上限（最大 {limit} 字节）",
+                )
     image_bytes = response.content
+    if len(image_bytes) > limit:
+        _log_event(
+            logging.WARNING,
+            "ocr_input_rejected",
+            endpoint="predict-by-url",
+            reason="payload_too_large",
+            limit_bytes=limit,
+            received_bytes=len(image_bytes),
+        )
+        raise HTTPException(
+            status_code=HTTP_413_CONTENT_TOO_LARGE,
+            detail=f"图片大小超过上限（最大 {limit} 字节）",
+        )
     # 仅处理 JPEG/PNG：先以魔数快速过滤，最终以解码结果为准
-    if not (image_bytes.startswith(b"\xff\xd8\xff") or image_bytes.startswith(b"\x89PNG\r\n\x1a\n")):
+    if not image_bytes.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")):
+        _log_event(
+            logging.WARNING,
+            "ocr_input_rejected",
+            endpoint="predict-by-url",
+            reason="invalid_magic",
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"请上传 {ALLOWED_FILE_EXTENSIONS_LABEL} 格式图片"
         )
     img = bytes_to_ndarray(image_bytes)
     if img is None:
+        _log_event(
+            logging.WARNING,
+            "ocr_input_rejected",
+            endpoint="predict-by-url",
+            reason="decode_failed",
+        )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="图片解码失败，请上传有效的 .jpg/.jpeg 或 .png 图片"

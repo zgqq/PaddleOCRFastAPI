@@ -1,5 +1,9 @@
 schema_version: "2.0"
 
+governance:
+  mainline_branch: macos-ppocr-v6
+  project_context: README.md
+
 project:
   name: PaddleOCRFastAPI
   app_id: paddleocr-fastapi
@@ -8,18 +12,25 @@ project:
   description: Active production RapidOCR MPS coordinate-box OCR service on Apple Silicon macOS (with PaddleOCR PP-OCRv6 CPU compatibility fallback), managed by infra/oh-my-mac (macos/ocr-services/) and strongly depended on by live stock broker GUI trading automation.
   notes:
     - "Active production RapidOCR MPS bounding-box OCR service managed by infra/oh-my-mac (macos/ocr-services/, System LaunchDaemon com.zgqq.rapidocr-mps on Apple Silicon Mac); live stock broker GUI trading depends on it and it must not be retired."
-    - "Uses kind: ops (exempt from Linux deploy/scripts/ conformance) because macOS production deployment, isolated venv, launchd plist, health checks, and rollback are owned by infra/oh-my-mac/macos/ocr-services/."
-    - "Active mainline branch remains macos-ppocr-v6."
+    - "Registered as type: platform_service in my-stable/workspace.yaml while using kind: ops here (exempt from Linux deploy/scripts/ conformance) because macOS production deployment, isolated venv (requirements-mps.txt), launchd plist (OCR_BACKEND=rapidocr-mps, PYTORCH_ENABLE_MPS_FALLBACK=0), health checks, and rollback are owned by infra/oh-my-mac/macos/ocr-services/."
+    - "Sole active mainline branch is macos-ppocr-v6 (superseding legacy origin/master and unmerged comparison branch macos-rapidocr-mps; remote origin/HEAD update and archival require explicit push authorization)."
 
 operations:
-  test: python3 -m pytest tests -q
+  lint: mise run lint
+  test_fast: mise run test:fast
+  test: mise run test
   compile: python3 -m compileall -q backends models routers utils main.py scripts
   start: uvicorn main:app --host 0.0.0.0 --port 8000
 
 verify:
-  - name: unit_tests
-    command: python3 -m pytest tests -q
+  - name: lint
+    scope: offline
+    command: mise run lint
+  - name: offline_unit_tests
+    scope: offline
+    command: mise run test:fast
   - name: compile
+    scope: offline
     command: python3 -m compileall -q backends models routers utils main.py scripts
 
 observability:
