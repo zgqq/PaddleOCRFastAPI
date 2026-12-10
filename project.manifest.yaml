@@ -1,7 +1,6 @@
 schema_version: "2.0"
 
 governance:
-  mainline_branch: macos-ppocr-v6
   project_context: README.md
 
 project:
