@@ -4,7 +4,7 @@ Upstream-forked FastAPI OCR service repurposed as an Apple Silicon macOS RapidOC
 
 ## Production Identity & Live Trading Blast Radius
 
-- **Production host & endpoint**: `home.machine.claw-gateway-macmini` (`192.168.11.222:18330`, route `http://ocr.prod.ai-infra.home.arpa`), running under `OCR_BACKEND=rapidocr-mps` and `PYTORCH_ENABLE_MPS_FALLBACK=0` (local dev defaults to CPU `paddle` on `:8000`).
+- **Production host & endpoint**: `home.machine.claw-gateway-macmini` (Resource Manager `ai.service.rapidocr-mps`, route `http://ocr.prod.ai-infra.home.arpa`; direct port `:18330` per `meta/port-registry.yaml` `brain.model.ocr`), running under `OCR_BACKEND=rapidocr-mps` and `PYTORCH_ENABLE_MPS_FALLBACK=0` (local dev defaults to CPU `paddle` on `:8000`; see `project.manifest.yaml`).
 - **Live stock broker GUI trading dependency**: `hb-trader` / `yc-trader` (`../oh-my-windows/virtual-machine/flaskautogui/`) strongly depend on the `/ocr/predict-*` bounding-box JSON contract. Never retire this service, break `/ocr/predict-*` response compatibility, or roll out unverified changes during trading hours.
 
 ## Branch & Release Handoff
