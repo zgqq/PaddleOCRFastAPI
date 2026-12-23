@@ -2,6 +2,7 @@ import json
 import logging
 import os
 from functools import lru_cache
+from urllib.parse import urlparse
 
 import requests
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
@@ -22,6 +23,12 @@ ALLOWED_FILE_EXTENSIONS_LABEL = ".jpg/.jpeg 或 .png"
 URL_TIMEOUT_SECONDS = (5, 30)
 DEFAULT_MAX_IMAGE_BYTES = 20 * 1024 * 1024
 HTTP_413_CONTENT_TOO_LARGE = 413
+
+_ERROR_400 = {400: {"description": "无效输入或图片解码失败"}}
+_ERROR_413 = {413: {"description": "图片大小超过上限"}}
+_ERROR_502 = {502: {"description": "上游图片 URL 拉取失败或返回非 2xx"}}
+_ERROR_503 = {503: {"description": "OCR 后端不可用（如 MPS 不可用）"}}
+_ERROR_504 = {504: {"description": "上游图片 URL 拉取超时"}}
 
 
 def _log_event(level: int, event: str, **fields) -> None:
@@ -54,7 +61,7 @@ def get_ocr_backend():
     return PaddleOCRBackend()
 
 
-@router.get('/predict-by-path', response_model=RestfulModel, summary="识别本地图片")
+@router.get('/predict-by-path', response_model=RestfulModel, responses=_ERROR_503, summary="识别本地图片")
 def predict_by_path(
         image_path: str,
         ocr_det: bool = True,
@@ -72,7 +79,13 @@ def predict_by_path(
     return restfulModel
 
 
-@router.post('/predict-by-base64', response_model=RestfulModel, summary="识别 Base64 数据", description="Base64 解码后以实际图像解码为准，解码失败返回 400。")
+@router.post(
+    '/predict-by-base64',
+    response_model=RestfulModel,
+    responses={**_ERROR_400, **_ERROR_413, **_ERROR_503},
+    summary="识别 Base64 数据",
+    description="Base64 解码后以实际图像解码为准，解码失败返回 400。",
+)
 def predict_by_base64(
         base64model: Base64PostModel,
         ocr_backend=Depends(get_ocr_backend)):
@@ -114,7 +127,13 @@ def predict_by_base64(
     return restfulModel
 
 
-@router.post('/predict-by-file', response_model=RestfulModel, summary="识别上传文件", description="仅接受 .jpg/.jpeg/.png（大小写不敏感）；以实际解码为准，解码失败返回 400。")
+@router.post(
+    '/predict-by-file',
+    response_model=RestfulModel,
+    responses={**_ERROR_400, **_ERROR_413, **_ERROR_503},
+    summary="识别上传文件",
+    description="仅接受 .jpg/.jpeg/.png（大小写不敏感）；以实际解码为准，解码失败返回 400。",
+)
 def predict_by_file(
         file: UploadFile,
         ocr_det: bool = True,
@@ -171,12 +190,30 @@ def predict_by_file(
     return restfulModel
 
 
-@router.get('/predict-by-url', response_model=RestfulModel, summary="识别图片 URL", description="仅接受 JPEG/PNG 内容（以魔数及解码为准），上游超时返回 504、拉取失败或非 2xx 返回 502、解码失败返回 400。")
+@router.get(
+    '/predict-by-url',
+    response_model=RestfulModel,
+    responses={**_ERROR_400, **_ERROR_413, **_ERROR_502, **_ERROR_503, **_ERROR_504},
+    summary="识别图片 URL",
+    description="仅接受 http/https 图片 URL 与 JPEG/PNG 内容（以魔数及解码为准），无效 URL 或解码失败返回 400、超限返回 413、上游超时返回 504、拉取失败或非 2xx 返回 502。",
+)
 def predict_by_url(
         imageUrl: str,
         ocr_det: bool = True,
         ocr_cls: bool = True,
         ocr_backend=Depends(get_ocr_backend)):
+    parsed = urlparse(imageUrl)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        _log_event(
+            logging.WARNING,
+            "ocr_input_rejected",
+            endpoint="predict-by-url",
+            reason="invalid_url",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="请输入有效的 http/https 图片 URL",
+        )
     try:
         response = requests.get(imageUrl, timeout=URL_TIMEOUT_SECONDS)
     except requests.Timeout as exc:
