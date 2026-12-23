@@ -45,7 +45,7 @@ def create_app(ocr_backend=None):
     def health():
         return {"status": "ok"}
 
-    @app.get("/ready", tags=["Health"])
+    @app.get("/ready", tags=["Health"], responses={503: {"description": "OCR backend initialization failed or MPS unavailable"}})
     def ready(backend=Depends(ocr.get_ocr_backend)):
         try:
             result = backend.ensure_ready()
