@@ -5,6 +5,7 @@ governance:
 
 project:
   name: PaddleOCRFastAPI
+  id: paddleocr-fastapi
   app_id: paddleocr-fastapi
   kind: ops
   lifecycle_status: active
