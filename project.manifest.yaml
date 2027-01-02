@@ -3,6 +3,12 @@ schema_version: "2.0"
 governance:
   project_context: README.md
 
+delivery:
+  push_policy: confirm
+  deploy_policy: confirm
+  pre_existing_failure_policy: zero_regression
+  maintenance_fence: "Live stock broker RPA OCR dependency on Mac mini; pin RELEASE_COMMIT in oh-my-mac and never roll out during trading hours"
+
 project:
   name: PaddleOCRFastAPI
   id: paddleocr-fastapi
